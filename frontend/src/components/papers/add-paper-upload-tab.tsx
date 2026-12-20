@@ -44,7 +44,7 @@ type BatchItem = {
 };
 
 /**
- * Upload: a batch of paper files (PDF, DOCX, Markdown, TXT, RTF), each PDF
+ * Upload: a batch of paper files (PDF only), each PDF
  * read for a suggested title on arrival, then created and ingested on Add.
  * Other formats are titled from their file name: the suggestion endpoint
  * reads PDF bytes only.

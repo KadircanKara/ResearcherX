@@ -4,7 +4,7 @@ A workspace for research papers. Upload papers into a project, ask questions acr
 
 ## What it does
 
-- **Paper library:** upload PDF, DOCX, Markdown, TXT or RTF. Each paper is split along its own sections, indexed and summarised, and the list shows whether it is searchable yet.
+- **Paper library:** upload PDFs. Each paper is split along its own sections, indexed and summarised, and the list shows whether it is searchable yet.
 - **Chat with citations:** answers cite the exact excerpt, with section and page. When the library does not cover a question, the chat says so instead of answering from general knowledge.
 - **Scoping:** `@`-mention papers to search only those, or name a paper in the question. The UI says when a search was narrowed.
 - **LaTeX editor:** multi-file projects, figures, pdflatex or xelatex in a sandboxed container, SyncTeX jumps between source and PDF, zip import and export.

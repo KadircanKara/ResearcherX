@@ -9,18 +9,22 @@
  * limit. Keep the two in step.
  */
 
-/** Exactly these; nothing else. */
-export const SUPPORTED_EXTENSIONS = [".pdf", ".docx", ".md", ".markdown", ".txt", ".rtf"] as const;
+/**
+ * Exactly these; nothing else. PDF only since 2026-12-20, matching
+ * `UPLOAD_FORMATS` on the backend. `EXTENSION_BY_TYPE` below still names
+ * the older formats, because papers uploaded before then are still served.
+ */
+export const SUPPORTED_EXTENSIONS = [".pdf"] as const;
 
 /** The file input's `accept` attribute. */
 export const UPLOAD_ACCEPT = SUPPORTED_EXTENSIONS.join(",");
 
 /** How the drop zone names the formats. */
-export const SUPPORTED_LABEL = "PDF, DOCX, Markdown, TXT or RTF";
+export const SUPPORTED_LABEL = "PDF files only";
 
 /**
  * The lower-case extension of a supported file name, without the dot
- * ("docx"), or null when the name has no supported extension.
+ * ("pdf"), or null when the name has no supported extension.
  */
 export function uploadExtension(name: string): string | null {
   const dot = name.lastIndexOf(".");

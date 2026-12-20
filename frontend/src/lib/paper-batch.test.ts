@@ -20,19 +20,15 @@ import {
 const file = (name: string) => ({ name });
 
 describe("splitUploads", () => {
-  it("keeps the five formats, whatever the extension's case, and counts the rest", () => {
+  it("keeps PDFs, whatever the extension's case, and counts the rest", () => {
     const names = [
       "a.pdf",
       "b.PDF",
-      "c.docx",
-      "d.md",
-      "e.markdown",
-      "f.TXT",
-      "g.rtf",
     ];
-    const r = splitUploads([...names, "h.doc", "i.png", "README"].map(file), 0);
+    const others = ["c.docx", "d.md", "e.markdown", "f.TXT", "g.rtf", "h.doc", "i.png", "README"];
+    const r = splitUploads([...names, ...others].map(file), 0);
     expect(r.accepted.map((f) => f.name)).toEqual(names);
-    expect(r.unsupported).toBe(3);
+    expect(r.unsupported).toBe(8);
     expect(r.overCap).toBe(0);
   });
 
@@ -53,10 +49,10 @@ describe("splitUploads", () => {
 describe("notices", () => {
   it("says how many were skipped and why, in both numbers", () => {
     expect(unsupportedNotice(1)).toBe(
-      "1 file was not a PDF, DOCX, Markdown, TXT or RTF file and was skipped.",
+      "1 file was not a PDF and was skipped.",
     );
     expect(unsupportedNotice(3)).toBe(
-      "3 files were not PDF, DOCX, Markdown, TXT or RTF files and were skipped.",
+      "3 files were not PDFs and were skipped.",
     );
     expect(overCapNotice(1)).toBe(
       "1 file was over the 20-file cap and was skipped.",
@@ -70,10 +66,7 @@ describe("notices", () => {
 describe("titleFromFilename", () => {
   it("drops the extension and bounds the length", () => {
     expect(titleFromFilename("Swarm Search.PDF")).toBe("Swarm Search");
-    expect(titleFromFilename("Draft v2.docx")).toBe("Draft v2");
-    expect(titleFromFilename("notes.Markdown")).toBe("notes");
-    expect(titleFromFilename("plain.txt")).toBe("plain");
-    expect(titleFromFilename("old.rtf")).toBe("old");
+    expect(titleFromFilename("Draft v2.pdf")).toBe("Draft v2");
     expect(titleFromFilename("archive.tar.gz")).toBe("archive.tar.gz");
     expect(titleFromFilename(`${"x".repeat(200)}.pdf`)).toHaveLength(TITLE_MAX);
   });

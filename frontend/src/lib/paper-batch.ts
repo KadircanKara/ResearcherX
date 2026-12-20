@@ -59,8 +59,8 @@ export function splitUploads<T extends { name: string }>(
 /** The line under the drop zone for files in a format we do not take. */
 export function unsupportedNotice(n: number): string {
   return n === 1
-    ? "1 file was not a PDF, DOCX, Markdown, TXT or RTF file and was skipped."
-    : `${n} files were not PDF, DOCX, Markdown, TXT or RTF files and were skipped.`;
+    ? "1 file was not a PDF and was skipped."
+    : `${n} files were not PDFs and were skipped.`;
 }
 
 /** The line under the drop zone for files past the cap. */

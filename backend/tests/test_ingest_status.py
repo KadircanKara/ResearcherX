@@ -310,6 +310,15 @@ async def _create(client: AsyncClient, you: User, project: Project, title: str) 
     return r.json()["id"]
 
 
+@pytest.fixture(autouse=True)
+def text_uploads(monkeypatch):
+    """The route tests below upload plain text so no PDF has to be parsed.
+    New uploads are PDF only, so the route is widened for this module."""
+    from app.services import text_extraction
+
+    monkeypatch.setattr(text_extraction, "UPLOAD_FORMATS", frozenset({text_extraction.PDF, TEXT}))
+
+
 async def _upload(client, you, project, paper_id, data: bytes = DOC):
     return await client.post(
         f"/v1/projects/{project.id}/papers/{paper_id}/ingest",
