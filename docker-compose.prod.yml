@@ -59,6 +59,16 @@ services:
       # `paper_summary_no_key` is logged once. Those abstract rows are
       # re-summarised once a key is set (live re-ingest or backfill submit).
       SUMMARY_API_KEY: ${SUMMARY_API_KEY:-}
+      # Reranker: Jev alone, on the top 150 fused chunks, 50 per request (see
+      # docker-compose.yml). DECISIONS_API_KEY is an OpenRouter key. Optional
+      # here: without it reranking is off and the backend logs
+      # `jev_disabled_no_api_key`. COHERE_API_KEY is read only under
+      # RERANK_PROVIDER=cohere, which also wants RERANK_CANDIDATES=100.
+      DECISIONS_API_KEY: ${DECISIONS_API_KEY:-}
+      COHERE_API_KEY: ${COHERE_API_KEY:-}
+      RERANK_PROVIDER: ${RERANK_PROVIDER:-jev}
+      RERANK_CANDIDATES: ${RERANK_CANDIDATES:-150}
+      JEV_BATCH_SIZE: ${JEV_BATCH_SIZE:-50}
       # Cosine-distance retrieval cutoff — MODEL-SPECIFIC (see config.py).
       # The 0.75 default was measured against dev's nomic-embed-text only;
       # it has not been measured for OpenAI text-embedding-3-small. Tune via

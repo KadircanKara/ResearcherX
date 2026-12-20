@@ -64,6 +64,14 @@ services:
       # "search_document:" prefix that model never saw, with no error anywhere.
       EMBEDDING_DOCUMENT_PREFIX: ${EMBEDDING_DOCUMENT_PREFIX-search_document:}
       EMBEDDING_QUERY_PREFIX: ${EMBEDDING_QUERY_PREFIX-search_query:}
+      # Reranker: Jev alone, on the top 150 fused chunks, 50 per request
+      # (evals/retrieval/README.md, "Measured — 2026-11-07"). The three move
+      # together: config.py's own defaults are the Cohere setup. Needs
+      # DECISIONS_API_KEY in .env; without it the stage is off and answers use
+      # the fused order. `.env` or the shell overrides each value.
+      RERANK_PROVIDER: ${RERANK_PROVIDER:-jev}
+      RERANK_CANDIDATES: ${RERANK_CANDIDATES:-150}
+      JEV_BATCH_SIZE: ${JEV_BATCH_SIZE:-50}
     depends_on:
       db:
         condition: service_healthy
