@@ -28,9 +28,19 @@ backend/data/
 HANDOFF.md
 CLAUDE.md
 .claude/
-docs/superpowers/
-docs/session.txt
+/docs/
 .superpowers/
+/PRODUCT.md
+/DESIGN.md
+/vision.txt
+.impeccable/
+
+# Screenshots, charts and portfolio images. Images the app serves live in
+# frontend/public/ and stay tracked.
+/assets/
+
+# Eval run exports
+backend/evals/**/*.csv
 
 # MCP server config (contains API keys — keep local)
 .mcp.json
