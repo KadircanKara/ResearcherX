@@ -369,6 +369,14 @@ class Settings(BaseSettings):
     # Wall-clock bound on one whole rerank call (all documents, all retries).
     # Past it the call fails open to the incoming order.
     jev_deadline_s: float = Field(default=60.0, gt=0)
+    # Passages per Jev request. 1 = one request per chunk (the measured
+    # default). >1 sends that many passages in one request with one question
+    # each, split into even batches. Measured 2026-11-07 at 50 on the RRF top
+    # 150: same recall@60 and MRR, ~6x lower latency, ~40% lower cost, but
+    # scores shift with batch context (Spearman 0.76), so RERANK_MIN_SCORE
+    # must be re-measured for the batch size in use. Capped at 50: a batch of
+    # 50 two-thousand-char passages used 26.9k of Jev's 32k state tokens.
+    jev_batch_size: int = Field(default=1, ge=1, le=50)
 
     # Chunks each MENTIONED paper is guaranteed before the rest of the budget
     # fills by distance.

@@ -1010,6 +1010,7 @@ async def _run(args: argparse.Namespace) -> int | None:  # noqa: PLR0912, PLR091
             concurrency=settings.jev_concurrency,
             timeout_s=settings.jev_timeout_s,
             deadline_s=settings.jev_deadline_s,
+            batch_size=settings.jev_batch_size,
         )
 
     # Shared memos: one Cohere (deterministic) for all repeats, one Jev memo

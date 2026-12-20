@@ -306,3 +306,150 @@ def test_the_default_pacer_is_the_shared_jev_pacer():
         raise AssertionError("no request expected")
 
     assert _reranker(handler)._pacer is jr.jev_pacer()
+
+
+# --- batch mode -------------------------------------------------------------
+
+
+def _batch_answer(scores: list[float], cost: float = 0.0001) -> dict:
+    return {
+        "model": "typesafe/jev-1.13-20260917",
+        "answers": {
+            q: {"type": "noul", "noul": s} for (_, q), s in zip(jr.batch_keys(len(scores)), scores)
+        },
+        "usage": {"input_tokens": 400 * len(scores), "output_tokens": 20, "cost": cost},
+    }
+
+
+@pytest.mark.parametrize(
+    ("n", "size", "expected"),
+    [
+        (0, 50, []),
+        (1, 50, [1]),
+        (50, 50, [50]),
+        (51, 50, [26, 25]),
+        (113, 50, [38, 38, 37]),
+        (150, 50, [50, 50, 50]),
+        (5, 1, [1, 1, 1, 1, 1]),
+    ],
+)
+def test_split_evenly_never_leaves_a_tiny_tail(n, size, expected):
+    ranges = jr.split_evenly(n, size)
+    assert [hi - lo for lo, hi in ranges] == expected
+    assert [lo for lo, _ in ranges] == [hi for _, hi in [(0, 0), *ranges[:-1]]][: len(ranges)]
+
+
+def test_batch_payload_names_each_passage_in_its_own_question():
+    p = jr.build_batch_payload("m", "noul", "what?", ["d1", "d2"])
+    assert p["state"] == {"question": "what?", "passage_01": "d1", "passage_02": "d2"}
+    assert list(p["questions"]) == ["relevant_01", "relevant_02"]
+    q2 = p["questions"]["relevant_02"]
+    assert q2["type"] == "noul"
+    assert "`passage_02`" in q2["instructions"] and "`passage`" not in q2["instructions"]
+    assert all("`passage_02`" in v for v in q2["criteria"].values())
+    # The single-passage wording is unchanged apart from the key.
+    assert q2["instructions"] == jr._NOUL["instructions"].replace("`passage`", "`passage_02`")
+
+
+def test_batch_payload_renames_score_levels_too():
+    p = jr.build_batch_payload("m", "score", "q", ["d"])
+    levels = p["questions"]["relevant_01"]["criteria"]
+    assert len(levels) == 4 and all("`passage_01`" in lv for lv in levels)
+
+
+def test_parse_batch_is_all_or_nothing():
+    assert jr.parse_batch(_batch_answer([0.1, 0.9]), "noul", 2) == [0.1, 0.9]
+    body = _batch_answer([0.1, 0.9])
+    del body["answers"]["relevant_02"]
+    with pytest.raises(ValueError):
+        jr.parse_batch(body, "noul", 2)
+
+
+def test_batch_size_below_one_is_refused():
+    with pytest.raises(ValueError):
+        _reranker(lambda r: httpx.Response(200), batch_size=0)
+
+
+async def test_batch_mode_sends_even_batches_and_keeps_document_order():
+    docs = [f"d{i}" for i in range(7)]
+    relevance = {d: i / 10 for i, d in enumerate(docs)}
+    batches = []
+
+    def handler(request):
+        state = json.loads(request.content)["state"]
+        passages = [state[p] for p, _ in jr.batch_keys(len(state) - 1)]
+        batches.append(passages)
+        return httpx.Response(200, json=_batch_answer([relevance[d] for d in passages]))
+
+    out = await _reranker(handler, batch_size=3).rerank("q", docs, top_n=7)
+    assert sorted(len(b) for b in batches) == [2, 2, 3]
+    assert sorted(d for b in batches for d in b) == docs
+    assert [(r.index, r.relevance_score) for r in out] == [(i, i / 10) for i in range(6, -1, -1)]
+
+
+async def test_one_failed_batch_fails_the_whole_call_open(monkeypatch):
+    monkeypatch.setattr(jr, "_BACKOFF_S", 0.0)
+
+    def handler(request):
+        state = json.loads(request.content)["state"]
+        if "bad" in state.values():
+            return httpx.Response(503)
+        n = len(state) - 1
+        return httpx.Response(200, json=_batch_answer([0.5] * n))
+
+    out = await _reranker(handler, batch_size=2).rerank("q", ["a", "b", "bad", "c"], top_n=4)
+    assert out is None
+
+
+async def test_batch_documents_are_capped_like_cohere():
+    seen = []
+
+    def handler(request):
+        state = json.loads(request.content)["state"]
+        seen.extend(v for k, v in state.items() if k != "question")
+        return httpx.Response(200, json=_batch_answer([0.5] * (len(state) - 1)))
+
+    await _reranker(handler, batch_size=2, max_doc_chars=3).rerank("q", ["abcdef", "xy"], top_n=2)
+    assert sorted(seen) == ["abc", "xy"]
+
+
+async def test_batch_mode_is_recorded_on_the_span_with_summed_usage():
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    from app.core import observability
+
+    def handler(request):
+        n = len(json.loads(request.content)["state"]) - 1
+        return httpx.Response(200, json=_batch_answer([0.5] * n, cost=0.001))
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    observability.install_provider(provider)
+    try:
+        await _reranker(handler, batch_size=50).rerank("q", [str(i) for i in range(113)], 113)
+        await _reranker(handler).rerank("q", ["a"], 1)
+    finally:
+        observability.install_provider(None)
+
+    batch, single = [s for s in exporter.get_finished_spans() if s.name == "jev.rerank"]
+    meta = "langfuse.observation.metadata."
+    assert batch.attributes[meta + "mode"] == "batch"
+    assert batch.attributes[meta + "batch_size"] == 50
+    assert batch.attributes[meta + "n_requests"] == 3
+    assert json.loads(batch.attributes["langfuse.observation.cost_details"]) == {
+        "total": pytest.approx(0.003)
+    }
+    assert json.loads(batch.attributes["langfuse.observation.usage_details"])["input"] == 400 * 113
+    assert single.attributes[meta + "mode"] == "single"
+    assert single.attributes[meta + "batch_size"] == 1
+    assert single.attributes[meta + "n_requests"] == 1
+
+
+def test_build_passes_the_batch_size(monkeypatch):
+    monkeypatch.setattr(jr.settings, "decisions_api_key", "k")
+    monkeypatch.setattr(jr.settings, "jev_batch_size", 50)
+    r = jr.build_jev_reranker()
+    assert r is not None and r.batch_size == 50

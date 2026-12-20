@@ -43,6 +43,7 @@ os.environ["RERANK_PROVIDER"] = "cohere"
 os.environ["FUSION_MODE"] = "rrf"
 os.environ["RERANK_ENABLED"] = "true"
 os.environ["JEV_QUESTION"] = "noul"
+os.environ["JEV_BATCH_SIZE"] = "1"
 # Tracing stays OFF under test (no exporter, no network), and the Langfuse
 # secret must not reach Settings for the same repr-leak reason as above.
 # Tests that assert on spans install an in-memory provider themselves.
