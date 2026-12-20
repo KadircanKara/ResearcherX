@@ -92,6 +92,11 @@ services:
       # from the first deploy.
       BM25_INDEX_DIR: /data/bm25
       SPARSE_BACKEND: ${SPARSE_BACKEND:-postgres}
+      # Passed through so they can move with SPARSE_BACKEND; bm25s wants
+      # 0.5 / 0.5 / 60 (see docker-compose.yml).
+      HYBRID_DENSE_WEIGHT: ${HYBRID_DENSE_WEIGHT:-0.7}
+      HYBRID_SPARSE_WEIGHT: ${HYBRID_SPARSE_WEIGHT:-0.3}
+      HYBRID_RRF_K: ${HYBRID_RRF_K:-30}
     volumes:
       # Without this volume every deploy starts with no indexes and rebuilds
       # them all on startup (the dense-only fallback serves meanwhile).

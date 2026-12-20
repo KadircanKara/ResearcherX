@@ -72,6 +72,14 @@ services:
       RERANK_PROVIDER: ${RERANK_PROVIDER:-jev}
       RERANK_CANDIDATES: ${RERANK_CANDIDATES:-150}
       JEV_BATCH_SIZE: ${JEV_BATCH_SIZE:-50}
+      # Keyword search: the bm25s index, fused 1:1 with dense at k=60, which is
+      # what those Jev numbers were measured on. The four move together:
+      # config.py's 0.7/0.3 and k=30 were tuned for Postgres full-text search.
+      # A project whose index is not built yet answers dense-only.
+      SPARSE_BACKEND: ${SPARSE_BACKEND:-bm25s}
+      HYBRID_DENSE_WEIGHT: ${HYBRID_DENSE_WEIGHT:-0.5}
+      HYBRID_SPARSE_WEIGHT: ${HYBRID_SPARSE_WEIGHT:-0.5}
+      HYBRID_RRF_K: ${HYBRID_RRF_K:-60}
     depends_on:
       db:
         condition: service_healthy

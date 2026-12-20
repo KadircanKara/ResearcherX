@@ -30,7 +30,7 @@ The original multi-agent web-research pipeline (planner, searchers, synthesizer,
 5. The best 60 chunks go to the chat model.
 6. Citations are checked against the papers they point at, renumbered and streamed to the browser.
 
-Keyword search uses Postgres full-text search by default. A `bm25s` index is built in the background and can be switched on with `SPARSE_BACKEND=bm25s`.
+In dev, keyword search uses a `bm25s` index per project, rebuilt in the background after papers change, and counts equally with dense search. Until a project's index exists, chat uses dense search only. The prod and demo compose files still use Postgres full-text search.
 
 ### Why Jev
 
@@ -43,7 +43,7 @@ Measured on 150 questions over 2,024 papers, both reranking the same top 150 chu
 | Median latency | 0.49s | 0.81s |
 | Cost per question | $0.0026 | $0.0053 |
 
-Those runs used the `bm25s` keyword index with equal fusion weights, not the default search settings. Details and caveats: [backend/evals/retrieval/README.md](backend/evals/retrieval/README.md).
+Those runs used the dev search settings (`bm25s`, equal weights), not the Postgres search in the prod and demo files. Details and caveats: [backend/evals/retrieval/README.md](backend/evals/retrieval/README.md).
 
 ## Quick start
 

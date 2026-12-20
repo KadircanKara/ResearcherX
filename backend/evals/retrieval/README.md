@@ -870,9 +870,9 @@ one composition.
 ### Measured — 2026-11-07 (Jev in batches of 50)
 
 150 answerable questions over `fa2ab869-…` (2,024 papers), run live and traced.
-Candidates were dense + bm25s fused 1:1 at k=60, NOT chat's default `postgres`
-sparse arm at 0.7/0.3 and k=30, so these numbers are not a reading of the
-default search settings. No cutoff. Latency is the median of the rerank stage;
+Candidates were dense + bm25s fused 1:1 at k=60, NOT `config.py`'s `postgres`
+sparse arm at 0.7/0.3 and k=30. The dev compose file has used these search
+settings since 2026-12-20; the prod one has not. No cutoff. Latency is the median of the rerank stage;
 cost is per question. Batching is `JEV_BATCH_SIZE=50`.
 
 | order | recall@60 | MRR | missed | latency | cost |
@@ -1591,17 +1591,24 @@ Results are model-specific. Re-baseline after any change to
 
 ## `sparse_backend` and the harness guard
 
-Production's lexical arm is selected by `SPARSE_BACKEND` (`postgres`, the
-default, or `bm25s`). `run_eval --hybrid` and the `mention_eval` mirror arms
-execute the Postgres `tsv` SQL directly, so under `bm25s` they would report a
-backend that is not serving. `arms.sparse_backend_refusal` makes them refuse
-to run unless `sparse_backend == postgres`.
+Chat's lexical arm is selected by `SPARSE_BACKEND`. The dev compose file sets
+`bm25s` with `HYBRID_DENSE_WEIGHT=0.5`, `HYBRID_SPARSE_WEIGHT=0.5` and
+`HYBRID_RRF_K=60` (since 2026-12-20); `config.py` and the prod compose file keep
+`postgres` at 0.7/0.3 and k=30. `run_eval --hybrid` and the `mention_eval`
+mirror arms execute the Postgres `tsv` SQL directly, so under `bm25s` they would
+report a backend that is not serving. `arms.sparse_backend_refusal` makes them
+refuse to run unless `sparse_backend == postgres`, so in the dev container every
+`--hybrid` command in this file now needs:
 
-The `--bm25` arm is NOT production's bm25s path: it fuses through its own
-`fuse_with_bm25`, a second implementation. Its numbers (plan 1: hybrid_bm25
-0.350 vs hybrid_sql 0.329 macro MRR, not established on the test split) justify
-an experiment, not a default flip. Before the default changes, route the arm
-through `ChatService._hybrid_rows` so it measures what production runs.
+    docker compose exec -T -e SPARSE_BACKEND=postgres \
+      -e HYBRID_DENSE_WEIGHT=0.7 -e HYBRID_SPARSE_WEIGHT=0.3 -e HYBRID_RRF_K=30 \
+      backend python -m evals.retrieval.run_eval --project-id <uuid> --hybrid
+
+The `--bm25` arm is NOT chat's bm25s path: it fuses through its own
+`fuse_with_bm25`, a second implementation, so `run_eval` still has no arm that
+measures what dev chat serves. Routing it through `ChatService._hybrid_rows` is
+open work. The dev switch was an operator decision, to run Jev on the search
+settings it was measured with. `evals/groundedness` does run the real path.
 
 ## Findings
 

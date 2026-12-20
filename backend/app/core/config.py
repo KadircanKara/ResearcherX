@@ -242,7 +242,8 @@ class Settings(BaseSettings):
     # `tsv` arm inside the one hybrid SQL statement; "bm25s" runs plan 2's
     # dense-only scan and ranks the lexical arm from the project's bm25s
     # index (services/bm25_store.py), dense-only while no index exists.
-    # Stays "postgres" until the retrieval eval favours bm25s.
+    # The dev compose file runs bm25s with 0.5/0.5 weights and rrf_k 60 (since
+    # 2026-12-20); this default and the prod compose file stay "postgres".
     sparse_backend: Literal["postgres", "bm25s"] = "postgres"
 
     # Single-paper cut under hybrid. Replaces intra_paper_delta, which is a
@@ -277,7 +278,8 @@ class Settings(BaseSettings):
     # (RERANK_PROVIDER=jev, RERANK_CANDIDATES=150, JEV_BATCH_SIZE=50). It can
     # only reorder: it never reopens the distance gate, never touches the
     # guaranteed tail rows, and fails open to the fused order (both clients
-    # return None for every failure, including a missing key). Kill switch, mirroring `hybrid_retrieval`.
+    # return None for every failure, including a missing key). Kill switch,
+    # mirroring `hybrid_retrieval`.
     #
     # ON by explicit operator decision (2026-09-07) against its own
     # measurement. Measured the same day on the 100-paper corpus: the stage

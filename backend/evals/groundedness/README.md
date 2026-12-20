@@ -533,8 +533,8 @@ in all three runs (the 0.575 run lost 3 when OpenAI credit ran out).
   0.45 (1 flagged both times) and 8 instead of 4 at 0.575. Read these as rough.
 - The 0.45 run read 10.7M gpt-5-mini input tokens over 200 cases, against 13.8M
   in the earlier run with no cutoff.
-- **The compose files run this setup WITHOUT the cutoff** and with chat's default
-  search settings, so no row here is a reading of what chat serves.
+- **Dev chat runs the batched setup on these search settings but WITHOUT the
+  cutoff**, so no row here is an exact reading of what it serves.
 
 ## How answers are produced
 
