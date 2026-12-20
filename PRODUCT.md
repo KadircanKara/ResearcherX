@@ -12,7 +12,7 @@ Graduate students and academics (PhD students, postdocs, faculty), often working
 
 ## Product Purpose
 
-ResearcherX takes a researcher from reading to writing in one workspace. Papers go into a project library (PDF upload, URL, or manual entry), are split along their own sections and indexed, and can then be questioned in a chat whose answers cite the exact passages they rest on. The same project holds a multi-file LaTeX editor with a sandboxed compiler, so the manuscript is written next to the sources it draws on.
+ResearcherX takes a researcher from reading to writing in one workspace. Papers go into a project library (file upload), are split along their own sections and indexed, and can then be questioned in a chat whose answers cite the exact passages they rest on. The same project holds a multi-file LaTeX editor with a sandboxed compiler, so the manuscript is written next to the sources it draws on.
 
 Success: a researcher builds a project's library, gets grounded answers they can check against the source, and writes the paper without leaving the project.
 
@@ -22,18 +22,18 @@ Read-to-write in one place. The library, the grounded chat and the LaTeX editor 
 
 ## Operating Context
 
-- Work is organised into projects, each with its own paper library, conversations and LaTeX documents, shared among project members (owner and member roles; LaTeX documents add editor and viewer access).
+- Work is organised into projects, each with its own paper library, conversations and LaTeX documents. The backend has member roles for sharing them; the UI does not offer it today.
 - Chat scope is explicit: `@` mentions restrict a question to named papers, a question that names a paper by title or author is scoped to it, otherwise the whole library is searched. The UI tells the user when a search was narrowed.
 - LaTeX documents are file trees (multi-file, figures, bibliography), compiled with pdflatex or xelatex, with SyncTeX jumps between source and PDF, and zip import/export compatible with Overleaf-style projects.
-- Explorer (searching beyond the library for papers to add) and the paper graph exist as design previews on sample data.
 
 ## Capabilities and Constraints
 
-- Shipped: paper ingest (PDF/URL/manual), section-bounded chunking, hybrid retrieval with reranking, RAG chat with per-sentence citations and hover cards, `@` mentions, conversation export, project and document sharing, multi-file LaTeX editing and compiling.
-- Not yet built: authentication (every request resolves to a seeded user today), a real Explorer backend, a similarity backend for the graph.
+- Shipped: email and password sign-up (Supabase; on in the public demo, a seeded user in dev), per-user usage limits, paper upload (PDF, DOCX, Markdown, TXT, RTF), paper summaries with keywords, per-paper index status, section-bounded chunking, hybrid retrieval with reranking, RAG chat with per-sentence citations and hover cards, `@` mentions, conversation export, multi-file LaTeX editing and compiling.
+- Not built: searching beyond the library for papers to add (Explorer) and a paper graph. Their design previews were removed on 2026-09-30.
+- Backend only, no UI today: adding papers by link or by hand, and project and document sharing. The public demo also switches their routes off, and caps accounts, papers and daily use.
 - The marketing landing page lives at `/`; the app lives under `/admin`.
 - Stack is established: Next.js 15 + React 19 + Tailwind 3 + shadcn on Base UI (frontend), FastAPI + Postgres/pgvector (backend).
-- Stage: a public launch with sign-ups is planned; auth, the production compiler service and rate limits on chat are prerequisites.
+- Stage: public demo with open sign-up, capped at 20 accounts. New work collects on the `dev` branch; production deploys are on hold (2026-12-20).
 
 ## Brand Commitments
 
@@ -43,7 +43,7 @@ Read-to-write in one place. The library, the grounded chat and the LaTeX editor 
 
 ## Evidence on Hand
 
-- A real 102-paper Multi-UAV Coordination library in the dev database, with conversations and a compiled IEEE-format LaTeX paper.
+- A real library of 2,024 UAV and multi-robot papers in the dev database, with conversations and a compiled IEEE-format LaTeX paper.
 - Retrieval and groundedness eval harnesses with recorded measurements (`backend/evals/`).
 - No customers, testimonials, usage metrics or press yet. Future work must not fabricate any.
 

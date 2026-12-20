@@ -514,6 +514,28 @@ Generation caches moved to version 3, so a version 2 cache is refused. `--rescor
 of an older dump is not a fix for any of this: its `marker_papers` carry the fault,
 and a claim whose text gained a marker no longer aligns and is dropped.
 
+### Measured — 2026-11-07 (batched Jev with a score cutoff)
+
+All 200 cases, gpt-5-mini answering, gemini-2.5-flash-lite judging, bm25s sparse
+arm at 1:1 and k=60, Jev alone on the top 150 in batches of 50. The earlier run
+is one request per chunk over every candidate. Counts cover the 197 cases scored
+in all three runs (the 0.575 run lost 3 when OpenAI credit ran out).
+
+| | Jev all, single, 0.3 | top 150, batched, 0.45 | top 150, batched, 0.575 |
+|---|---|---|---|
+| answerable, wrongly refused | 2 | 2 | 1 |
+| answerable, unsupported claims | 2/639 | 2/606 | 4/593 |
+| off_topic refused | 46 | 48 | 48 |
+| off_topic with no excerpts | 37 | 36 | 39 |
+| excerpts per answerable question, mean | 35.1 | 20.7 | 13.8 |
+
+- Judging the same answers again flagged 5 unsupported claims instead of 2 at
+  0.45 (1 flagged both times) and 8 instead of 4 at 0.575. Read these as rough.
+- The 0.45 run read 10.7M gpt-5-mini input tokens over 200 cases, against 13.8M
+  in the earlier run with no cutoff.
+- **The compose files run this setup WITHOUT the cutoff** and with chat's default
+  search settings, so no row here is a reading of what chat serves.
+
 ## How answers are produced
 
 `generate.py` assembles production's own components rather than calling
@@ -817,18 +839,21 @@ The ranking stages are settings, so an arm is an env override on the exec.
 exec'd process. Jev arms need `DECISIONS_API_KEY`; see "Jev experiment arms" in
 `evals/retrieval/README.md` for the arm definitions.
 
-    docker compose exec -T -e RERANK_PROVIDER=jev backend \
+    docker compose exec -T backend \
       python -m evals.groundedness.run_eval --project-id <id> --langfuse \
       --langfuse-run "arm-C jev-noul" --metrics support,answer_relevance,context_relevance
 
 | Arm | Env |
 |---|---|
 | A | `RERANK_ENABLED=false` |
-| B | none (production defaults) |
-| C | `RERANK_PROVIDER=jev` |
-| D | `RERANK_PROVIDER=jev JEV_QUESTION=score` |
+| B | `RERANK_PROVIDER=cohere RERANK_CANDIDATES=100` |
+| C | none (what the compose files run: Jev, top 150, batches of 50) |
+| D | `JEV_QUESTION=score` |
 | E | `FUSION_MODE=jev RERANK_ENABLED=false` |
-| E2 | `FUSION_MODE=jev` |
+| E2 | `FUSION_MODE=jev RERANK_PROVIDER=cohere RERANK_CANDIDATES=100` |
+
+Runs recorded before 2026-12-20 used 100 candidates and one request per chunk:
+add `RERANK_CANDIDATES=100 JEV_BATCH_SIZE=1` to repeat a Jev one.
 
 - `FUSION_MODE=jev` with `RERANK_PROVIDER=jev` is refused at startup while
   `RERANK_ENABLED` is on (Jev would score the same pairs twice; arm E turns it
