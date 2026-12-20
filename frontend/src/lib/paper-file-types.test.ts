@@ -7,20 +7,19 @@ import {
 } from "./paper-file-types";
 
 describe("uploadExtension", () => {
-  it("names the five formats whatever the case, and nothing else", () => {
+  it("names a PDF whatever the case, and nothing else", () => {
     expect(uploadExtension("a.pdf")).toBe("pdf");
-    expect(uploadExtension("Paper.v2.DOCX")).toBe("docx");
-    expect(uploadExtension("notes.md")).toBe("md");
-    expect(uploadExtension("notes.Markdown")).toBe("markdown");
-    expect(uploadExtension("plain.TXT")).toBe("txt");
-    expect(uploadExtension("old.rtf")).toBe("rtf");
+    expect(uploadExtension("Paper.v2.PDF")).toBe("pdf");
+    for (const name of ["a.docx", "a.md", "a.markdown", "a.TXT", "a.rtf"]) {
+      expect(uploadExtension(name)).toBeNull();
+    }
     for (const name of ["a.doc", "a.odt", "a.html", "a.tex", "pdf", "README", "a.pdf.zip"]) {
       expect(uploadExtension(name)).toBeNull();
     }
   });
 
   it("matches the input's accept list", () => {
-    expect(UPLOAD_ACCEPT).toBe(".pdf,.docx,.md,.markdown,.txt,.rtf");
+    expect(UPLOAD_ACCEPT).toBe(".pdf");
   });
 });
 

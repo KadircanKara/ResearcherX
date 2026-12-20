@@ -36,6 +36,18 @@ def test_the_supported_extensions_and_nothing_else(ext, fmt):
     assert te.format_for_extension(ext) == fmt
 
 
+@pytest.mark.parametrize("ext", ["pdf", ".PDF", "paper.v2.pdf", None, ""])
+def test_a_new_upload_may_only_be_a_pdf(ext):
+    assert te.upload_format_for_extension(ext) == te.PDF
+
+
+@pytest.mark.parametrize("ext", ["docx", "md", "markdown", "txt", "rtf", "doc", "png"])
+def test_every_other_format_is_refused_as_a_new_upload(ext):
+    with pytest.raises(te.UnsupportedFileType) as exc:
+        te.upload_format_for_extension(ext)
+    assert exc.value.message == "Unsupported file type. Upload a PDF file."
+
+
 @pytest.mark.parametrize("ext", ["doc", "odt", "html", "tex", "png", "zip", "pages", "pdfx"])
 def test_every_other_extension_is_refused_with_the_client_message(ext):
     with pytest.raises(te.UnsupportedFileType) as exc:

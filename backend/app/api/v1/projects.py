@@ -590,8 +590,7 @@ async def ingest_paper(
     ext: str | None = Query(
         None,
         max_length=255,
-        description="The uploaded file's extension (pdf, docx, md, markdown, txt, rtf). "
-        "Absent means pdf, for clients that predate the other formats.",
+        description="The uploaded file's extension. Only pdf is accepted; absent means pdf.",
     ),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_session),
@@ -602,7 +601,7 @@ async def ingest_paper(
     # The extension alone is checked before the quota is charged: a file we
     # would never take must not cost the user an upload.
     try:
-        text_extraction.format_for_extension(ext)
+        text_extraction.upload_format_for_extension(ext)
     except text_extraction.UnsupportedFileType as exc:
         raise HTTPException(status_code=422, detail=exc.message) from None
     paper = await db.get(Paper, paper_id)

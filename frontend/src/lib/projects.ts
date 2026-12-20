@@ -91,7 +91,7 @@ export async function deletePaper(projectId: string, paperId: string): Promise<v
 }
 
 /**
- * Upload a paper's file as the raw body. `ext` ("pdf", "docx", "md", …) is
+ * Upload a paper's file as the raw body. `ext` (only "pdf" is accepted) is
  * how the backend knows the format, which it then confirms against the
  * bytes; only the extension is sent, never the file name.
  */

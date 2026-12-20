@@ -1,6 +1,7 @@
-"""Uploading .docx/.md/.txt/.rtf papers through the one ingest route, getting
-the file back, and re-chunking such a paper without ever parsing it as a
-PDF."""
+"""The one ingest route across formats. New uploads are PDF only; the
+`every_format` fixture widens the route back to all five, which is how the
+tests below build the non-PDF papers that were uploaded before the
+restriction and must still download and re-chunk (never as a PDF)."""
 
 import json
 from unittest.mock import AsyncMock, patch
@@ -57,6 +58,11 @@ async def project(db_session: AsyncSession, you: User) -> Project:
     return p
 
 
+@pytest.fixture
+def every_format(monkeypatch):
+    monkeypatch.setattr(te, "UPLOAD_FORMATS", frozenset(te.CONTENT_TYPES))
+
+
 async def _paper(client: AsyncClient, you: User, project: Project, title="Uploaded") -> str:
     created = await client.post(
         f"/v1/projects/{project.id}/papers",
@@ -102,6 +108,7 @@ DOCX = build_docx(
 )
 
 
+@pytest.mark.usefixtures("every_format")
 async def test_a_docx_upload_is_sectioned_by_its_headings(
     client, db_session, you, project, no_network
 ):
@@ -124,6 +131,7 @@ async def test_a_docx_upload_is_sectioned_by_its_headings(
     assert no_network.await_args.args[2] == paper.extracted_text
 
 
+@pytest.mark.usefixtures("every_format")
 @pytest.mark.parametrize(
     ("ext", "data", "section", "text"),
     [
@@ -142,6 +150,7 @@ async def test_text_formats_ingest(client, db_session, you, project, ext, data, 
     assert [(_section(c), c.text, c.page) for c in chunks] == [(section, text, None)]
 
 
+@pytest.mark.usefixtures("every_format")
 async def test_an_empty_text_file_stores_zero_chunks_not_an_error(client, db_session, you, project):
     pid = await _paper(client, you, project)
     r = await _ingest(client, you, project, pid, b"", "txt")
@@ -153,10 +162,14 @@ async def test_an_empty_text_file_stores_zero_chunks_not_an_error(client, db_ses
 @pytest.mark.parametrize(
     ("ext", "data", "phrase"),
     [
-        ("docx", b"%PDF-1.4 renamed", "don't match"),
         ("pdf", DOCX, "don't match"),
-        ("txt", b"%PDF-1.4 renamed", "don't match"),
-        ("rtf", b"plain", "don't match"),
+        ("pdf", b"plain text", "don't match"),
+        # Known formats that are no longer taken, with valid content.
+        ("docx", DOCX, "Unsupported file type"),
+        ("md", b"# Methods\n\nWe measure.", "Unsupported file type"),
+        ("markdown", b"# Methods\n\nWe measure.", "Unsupported file type"),
+        ("txt", b"Plain notes.", "Unsupported file type"),
+        ("rtf", rb"{\rtf1 hi}", "Unsupported file type"),
         ("doc", b"anything", "Unsupported file type"),
         ("png", b"\x89PNG", "Unsupported file type"),
     ],
@@ -168,7 +181,7 @@ async def test_a_refused_file_is_a_422_and_stores_nothing(
     r = await _ingest(client, you, project, pid, data, ext)
     assert r.status_code == 422
     assert phrase in r.json()["detail"]
-    assert "Upload a PDF, DOCX, Markdown, TXT or RTF file." in r.json()["detail"]
+    assert r.json()["detail"].endswith("Upload a PDF file.")
     assert await db_session.get(PaperFile, pid) is None
 
 
@@ -180,11 +193,13 @@ async def test_an_unsupported_extension_costs_no_upload_quota(
 
     monkeypatch.setattr(settings, "user_ingests_per_day", 5)
     pid = await _paper(client, you, project)
-    r = await _ingest(client, you, project, pid, b"x", "exe")
-    assert r.status_code == 422
+    for ext in ("exe", "docx"):
+        r = await _ingest(client, you, project, pid, b"x", ext)
+        assert r.status_code == 422
     assert (await db_session.execute(select(UsageEvent))).scalars().all() == []
 
 
+@pytest.mark.usefixtures("every_format")
 async def test_a_docx_zip_bomb_is_a_422_before_anything_is_stored(
     client, db_session, you, project, monkeypatch
 ):
@@ -212,6 +227,7 @@ async def test_no_extension_still_means_pdf_for_older_clients(client, you, proje
     assert ingest.await_args.kwargs["file_format"] == te.PDF
 
 
+@pytest.mark.usefixtures("every_format")
 @pytest.mark.parametrize(
     ("ext", "data", "content_type", "suffix"),
     [
@@ -245,6 +261,7 @@ async def test_the_download_serves_the_stored_file_with_its_real_type(
 # ── re-chunking a non-PDF paper ─────────────────────────────────────────────
 
 
+@pytest.mark.usefixtures("every_format")
 async def test_reindex_rechunks_a_docx_paper_from_stored_text_never_as_a_pdf(
     client, db_session, you, project
 ):

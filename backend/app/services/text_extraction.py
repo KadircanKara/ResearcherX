@@ -5,8 +5,14 @@ PURE: no DB, no ORM, no settings, no service imports, no PyMuPDF. PDFs are
 only RECOGNISES a PDF (so the upload route can tell the formats apart) and
 never parses one.
 
-Supported uploads are exactly `.pdf`, `.docx`, `.md`/`.markdown`, `.txt`
-and `.rtf`. Detection is by extension, CONFIRMED by content: an extension
+NEW uploads are PDF only since 2026-12-20 (`UPLOAD_FORMATS`), so parsing
+work can concentrate on one format. Everything else here stays because
+papers uploaded before that date are still re-chunked from their stored
+text and served back under their real type; widening `UPLOAD_FORMATS` is
+how a format comes back.
+
+The formats this module knows are exactly `.pdf`, `.docx`,
+`.md`/`.markdown`, `.txt` and `.rtf`. Detection is by extension, CONFIRMED by content: an extension
 alone is a claim the uploader makes, and a PDF renamed `.txt` would
 otherwise be indexed as a page of binary noise. Anything else, or a
 mismatch, is an `UnsupportedFileType` whose `message` is safe to show the
@@ -76,7 +82,11 @@ _EXTENSION_BY_CONTENT_TYPE = {
     "application/rtf": ".rtf",
 }
 
-UNSUPPORTED_MESSAGE = "Unsupported file type. Upload a PDF, DOCX, Markdown, TXT or RTF file."
+# What the upload route takes. A subset of the formats above: a known format
+# left out of it is refused exactly like an unknown extension.
+UPLOAD_FORMATS = frozenset({PDF})
+
+UNSUPPORTED_MESSAGE = "Unsupported file type. Upload a PDF file."
 
 # A .docx is a zip, and a zip's declared sizes are attacker-controlled
 # metadata. These bound what is actually DECOMPRESSED, counted byte by byte
@@ -121,8 +131,7 @@ class UnreadableFile(Exception):
 def _mismatch(fmt: str) -> UnsupportedFileType:
     ext = {PDF: ".pdf", DOCX: ".docx", MARKDOWN: "Markdown", TEXT: ".txt", RTF: ".rtf"}[fmt]
     return UnsupportedFileType(
-        f"This file's contents don't match its {ext} extension. "
-        "Upload a PDF, DOCX, Markdown, TXT or RTF file."
+        f"This file's contents don't match its {ext} extension. Upload a PDF file."
     )
 
 
@@ -142,6 +151,14 @@ def format_for_extension(ext: str | None) -> str:
         ext = "." + ext
     fmt = _FORMAT_BY_EXTENSION.get(ext)
     if fmt is None:
+        raise UnsupportedFileType()
+    return fmt
+
+
+def upload_format_for_extension(ext: str | None) -> str:
+    """`format_for_extension`, narrowed to what a new upload may be."""
+    fmt = format_for_extension(ext)
+    if fmt not in UPLOAD_FORMATS:
         raise UnsupportedFileType()
     return fmt
 
