@@ -25,15 +25,10 @@ backend/data/
 .vscode/
 
 # Local working docs
-HANDOFF.md
-CLAUDE.md
-.claude/
 /docs/
-.superpowers/
 /PRODUCT.md
 /DESIGN.md
 /vision.txt
-.impeccable/
 
 # Screenshots, charts and portfolio images. Images the app serves live in
 # frontend/public/ and stay tracked.
@@ -42,8 +37,6 @@ CLAUDE.md
 # Eval run exports
 backend/evals/**/*.csv
 
-# MCP server config (contains API keys — keep local)
-.mcp.json
 backend/stub-papers/
 
 # Nightly demo DB dumps (make demo-backup)
