@@ -6,10 +6,17 @@ TypeSafe-compatible endpoint and REJECTS it on /chat/completions (400, "is a
 decisions model"), so this is a plain httpx client like `CohereReranker`,
 not a caller of `app/llm/client.py`.
 
-POINTWISE: one request per (question, document). The docs offer no
-multi-passage request, and a listwise `choice` would break the 32k state
-limit at 100 chunks, force probabilities to sum to 1 and inherit a
-documented first-option bias.
+POINTWISE by default: one request per (question, document). With
+`batch_size` > 1 a request carries several passages (`passage_01`, ...) and
+asks one independent `noul` question per passage (`relevant_01`, ...), so
+nothing forces the answers to sum to 1. A listwise `choice` would force
+that, break the 32k state limit at 100 chunks and inherit a documented
+first-option bias. Batching is not free of context, though: measured
+2026-11-07 on the golden set (batches of 50, RRF top 150), a passage's
+score moves with the others in its batch (Spearman 0.76 against pointwise)
+while recall@60 and MRR held. So a cutoff measured in one mode does not
+carry to the other, and documents are split into EVEN batches, never a
+full batch plus a remainder of one or two passages scored nearly alone.
 
 FAIL-OPEN IS THE CONTRACT, AS A WHOLE. Any request that still fails after
 its retries, or any malformed answer, makes `rerank` return None and the
@@ -78,12 +85,72 @@ def build_payload(model: str, question: Question, query: str, document: str) -> 
     }
 
 
+def _question_for(question: Question, passage_key: str) -> dict:
+    """The single-passage question with `passage` renamed to `passage_key`."""
+    spec = _NOUL if question == "noul" else _SCORE
+
+    def sub(text: str) -> str:
+        return text.replace("`passage`", f"`{passage_key}`")
+
+    criteria = spec["criteria"]
+    return {
+        "type": spec["type"],
+        "instructions": sub(spec["instructions"]),
+        "criteria": (
+            {k: sub(v) for k, v in criteria.items()}
+            if isinstance(criteria, dict)
+            else [sub(v) for v in criteria]
+        ),
+    }
+
+
+def batch_keys(n: int) -> list[tuple[str, str]]:
+    """(state key, question key) per passage: passage_01/relevant_01, ..."""
+    width = max(2, len(str(n)))
+    return [(f"passage_{i:0{width}d}", f"relevant_{i:0{width}d}") for i in range(1, n + 1)]
+
+
+def build_batch_payload(model: str, question: Question, query: str, documents: list[str]) -> dict:
+    keys = batch_keys(len(documents))
+    return {
+        "model": model,
+        "state": {"question": query, **{p: d for (p, _), d in zip(keys, documents)}},
+        "questions": {q: _question_for(question, p) for p, q in keys},
+    }
+
+
+def split_evenly(n: int, batch_size: int) -> list[tuple[int, int]]:
+    """[lo, hi) ranges covering n items in as few batches of at most
+    `batch_size` as possible, sizes differing by at most one (113 at 50 is
+    38/38/37, not 50/50/13)."""
+    if n <= 0:
+        return []
+    count = math.ceil(n / batch_size)
+    base, extra = divmod(n, count)
+    ranges, lo = [], 0
+    for i in range(count):
+        hi = lo + base + (1 if i < extra else 0)
+        ranges.append((lo, hi))
+        lo = hi
+    return ranges
+
+
 def parse_relevance(body: dict, question: Question) -> float:
     """Relevance in [0, 1]. Raises ValueError on anything malformed."""
+    return _parse_answer(body, "relevant", question)
+
+
+def parse_batch(body: dict, question: Question, n: int) -> list[float]:
+    """One relevance per passage, in passage order. Raises ValueError when
+    any answer is missing or malformed: a batch is scored whole or not at all."""
+    return [_parse_answer(body, q, question) for _, q in batch_keys(n)]
+
+
+def _parse_answer(body: dict, key: str, question: Question) -> float:
     try:
-        answer = body["answers"]["relevant"]
+        answer = body["answers"][key]
     except (KeyError, TypeError) as exc:
-        raise ValueError("no answers.relevant") from exc
+        raise ValueError(f"no answers.{key}") from exc
     if not isinstance(answer, dict) or answer.get("type") != question:
         raise ValueError(f"expected a {question} answer")
     raw = answer.get("noul" if question == "noul" else "score")
@@ -109,7 +176,10 @@ class JevReranker:
         max_doc_chars: int = DEFAULT_MAX_DOC_CHARS,
         client: httpx.AsyncClient | None = None,
         pacer: RequestPacer | None = None,
+        batch_size: int = 1,
     ) -> None:
+        if batch_size < 1:
+            raise ValueError("batch_size must be at least 1")
         self._api_key = api_key
         self._model = model
         self._base_url = base_url
@@ -120,11 +190,24 @@ class JevReranker:
         self._max_doc_chars = max_doc_chars
         self._client = client
         self._pacer = pacer or jev_pacer()
+        self.batch_size = batch_size
 
-    async def _one(
-        self, client: httpx.AsyncClient, sem: asyncio.Semaphore, query: str, doc: str
-    ) -> tuple[float, dict]:
-        payload = build_payload(self._model, self.question, query, doc[: self._max_doc_chars])
+    async def _score(
+        self, client: httpx.AsyncClient, sem: asyncio.Semaphore, query: str, docs: list[str]
+    ) -> tuple[list[float], dict]:
+        """Scores for `docs` from ONE request: pointwise when batch_size is 1."""
+        docs = [d[: self._max_doc_chars] for d in docs]
+        if self.batch_size == 1:
+            body = await self._post(
+                client, sem, build_payload(self._model, self.question, query, docs[0])
+            )
+            return [parse_relevance(body, self.question)], body
+        body = await self._post(
+            client, sem, build_batch_payload(self._model, self.question, query, docs)
+        )
+        return parse_batch(body, self.question, len(docs)), body
+
+    async def _post(self, client: httpx.AsyncClient, sem: asyncio.Semaphore, payload: dict) -> dict:
         headers = {"authorization": f"Bearer {self._api_key}"}
         for attempt in range(_RETRIES + 1):
             async with sem:
@@ -139,8 +222,7 @@ class JevReranker:
                     resp = None
             if resp is not None and resp.status_code not in _RETRY_STATUSES:
                 resp.raise_for_status()
-                body = resp.json()
-                return parse_relevance(body, self.question), body
+                return resp.json()
             if attempt == _RETRIES:
                 resp.raise_for_status()
             retry_after = resp.headers.get("retry-after", "") if resp is not None else ""
@@ -161,6 +243,7 @@ class JevReranker:
             log.warning("jev_rerank_skipped_no_api_key")
             return None
 
+        ranges = split_evenly(len(documents), self.batch_size)
         span = observability.start_span(
             "jev.rerank",
             kind="generation",
@@ -169,15 +252,25 @@ class JevReranker:
                 "gen_ai.request.model": self._model,
                 "langfuse.observation.metadata.n_documents": len(documents),
                 "langfuse.observation.metadata.question": self.question,
+                # Batched and pointwise scores are on different scales, so
+                # every trace says which mode produced it.
+                "langfuse.observation.metadata.mode": (
+                    "single" if self.batch_size == 1 else "batch"
+                ),
+                "langfuse.observation.metadata.batch_size": self.batch_size,
+                "langfuse.observation.metadata.n_requests": len(ranges),
             },
         )
         client = self._client or httpx.AsyncClient(timeout=self._timeout_s)
         sem = asyncio.Semaphore(self._concurrency)
         try:
-            scored: list[tuple[float, dict] | None] = [None] * len(documents)
+            scores: list[float | None] = [None] * len(documents)
+            bodies: list[dict] = []
 
-            async def run(i: int, doc: str) -> None:
-                scored[i] = await self._one(client, sem, query, doc)
+            async def run(lo: int, hi: int) -> None:
+                values, body = await self._score(client, sem, query, documents[lo:hi])
+                scores[lo:hi] = values
+                bodies.append(body)
 
             failures: list[BaseException] = []
             deadline = asyncio.timeout(self._deadline_s)
@@ -187,13 +280,13 @@ class JevReranker:
                     # call fails open as a whole, so further paid requests
                     # could not change the outcome.
                     async with asyncio.TaskGroup() as tg:
-                        for i, d in enumerate(documents):
-                            tg.create_task(run(i, d))
+                        for lo, hi in ranges:
+                            tg.create_task(run(lo, hi))
             except* Exception as group:
                 failures = list(group.exceptions)
             if deadline.expired():
                 failures = [TimeoutError("deadline")]
-            _record_usage(span, [o for o in scored if o is not None])
+            _record_usage(span, bodies)
             observability.set_metadata(span, failures=len(failures))
             if failures:
                 first = failures[0]
@@ -208,8 +301,8 @@ class JevReranker:
                 observability.set_attributes(span, {"langfuse.observation.level": "WARNING"})
                 return None
             results = [
-                RerankResult(index=i, relevance_score=score)
-                for i, (score, _) in enumerate(scored)  # type: ignore[misc]
+                RerankResult(index=i, relevance_score=score)  # type: ignore[arg-type]
+                for i, score in enumerate(scores)
             ]
         finally:
             if self._client is None:
@@ -219,13 +312,13 @@ class JevReranker:
         return results[: max(0, min(top_n, len(results)))]
 
 
-def _record_usage(span, successes: list[tuple[float, dict]]) -> None:
+def _record_usage(span, bodies: list[dict]) -> None:
     """Telemetry only: it must never fail a call whose scores are valid."""
     try:
         tokens_in = tokens_out = 0
         cost = 0.0
         resolved = None
-        for _, body in successes:
+        for body in bodies:
             usage = body.get("usage") or {}
             tokens_in += int(usage.get("input_tokens") or 0)
             tokens_out += int(usage.get("output_tokens") or 0)
@@ -254,4 +347,5 @@ def build_jev_reranker() -> JevReranker | None:
         concurrency=settings.jev_concurrency,
         timeout_s=settings.jev_timeout_s,
         deadline_s=settings.jev_deadline_s,
+        batch_size=settings.jev_batch_size,
     )

@@ -59,6 +59,16 @@ services:
       # `paper_summary_no_key` is logged once. Those abstract rows are
       # re-summarised once a key is set (live re-ingest or backfill submit).
       SUMMARY_API_KEY: ${SUMMARY_API_KEY:-}
+      # Reranker: Jev alone, on the top 150 fused chunks, 50 per request (see
+      # docker-compose.yml). DECISIONS_API_KEY is an OpenRouter key. Optional
+      # here: without it reranking is off and the backend logs
+      # `jev_disabled_no_api_key`. COHERE_API_KEY is read only under
+      # RERANK_PROVIDER=cohere, which also wants RERANK_CANDIDATES=100.
+      DECISIONS_API_KEY: ${DECISIONS_API_KEY:-}
+      COHERE_API_KEY: ${COHERE_API_KEY:-}
+      RERANK_PROVIDER: ${RERANK_PROVIDER:-jev}
+      RERANK_CANDIDATES: ${RERANK_CANDIDATES:-150}
+      JEV_BATCH_SIZE: ${JEV_BATCH_SIZE:-50}
       # Cosine-distance retrieval cutoff — MODEL-SPECIFIC (see config.py).
       # The 0.75 default was measured against dev's nomic-embed-text only;
       # it has not been measured for OpenAI text-embedding-3-small. Tune via
@@ -82,6 +92,11 @@ services:
       # from the first deploy.
       BM25_INDEX_DIR: /data/bm25
       SPARSE_BACKEND: ${SPARSE_BACKEND:-postgres}
+      # Passed through so they can move with SPARSE_BACKEND; bm25s wants
+      # 0.5 / 0.5 / 60 (see docker-compose.yml).
+      HYBRID_DENSE_WEIGHT: ${HYBRID_DENSE_WEIGHT:-0.7}
+      HYBRID_SPARSE_WEIGHT: ${HYBRID_SPARSE_WEIGHT:-0.3}
+      HYBRID_RRF_K: ${HYBRID_RRF_K:-30}
     volumes:
       # Without this volume every deploy starts with no indexes and rebuilds
       # them all on startup (the dense-only fallback serves meanwhile).

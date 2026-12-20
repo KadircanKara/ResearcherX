@@ -17,6 +17,14 @@ it never writes.
 > docstring, "if it is zero ... the change should not ship" — that is a
 > not-yet-earned default, kept deliberately rather than by oversight.
 
+> **2026-12-20 — every compose file now reranks with Jev alone**: top 150
+> fused chunks, 50 per request (`RERANK_PROVIDER=jev`, `RERANK_CANDIDATES=150`,
+> `JEV_BATCH_SIZE=50`). See "Measured — 2026-11-07". `config.py` keeps the
+> Cohere defaults. Those three values reach every harness run through `docker
+> compose exec`, so to repeat a Cohere measurement recorded below add
+> `-e RERANK_CANDIDATES=100`, and for a one-chunk-per-request Jev one
+> `-e RERANK_CANDIDATES=100 -e JEV_BATCH_SIZE=1`.
+
     docker compose exec -T backend python -m evals.retrieval.run_eval --project-id <uuid>
     docker compose exec -T backend python -m evals.retrieval.run_eval --project-id <uuid> --k 3 --json /tmp/retrieval.json
 
@@ -55,7 +63,9 @@ Flags:
   answers the stage moved into and out of `max_context_chunks`. It reports no
   negatives row, and that absence is a result: the stage reorders **admitted**
   candidates only, so off-topic acceptance is arithmetically identical with
-  and without it.
+  and without it. This arm is always Cohere, which chat no longer uses; the
+  Jev arms are under `--arms`. `mention_eval`'s `production-rerank` arm is
+  Cohere too, so it no longer shows what chat serves.
 
 ## What it measures vs. what production does
 
@@ -828,11 +838,11 @@ one composition.
     docker compose exec -T backend python -m evals.retrieval.run_eval \
       --project-id <uuid> --hybrid --arms A,B,C,D,E,E2 --jev-repeats 2
 
-| Arm | Fusion | Rerank (top 100) |
+| Arm | Fusion | Rerank (top `RERANK_CANDIDATES`) |
 |---|---|---|
 | A | RRF | none |
-| B | RRF | Cohere `rerank-v3.5` (production today) |
-| C | RRF | Jev noul |
+| B | RRF | Cohere `rerank-v3.5` (the `config.py` default) |
+| C | RRF | Jev noul (what the compose files run) |
 | D | RRF | Jev score (4 ordered levels) |
 | E | Jev noul over every candidate | none |
 | E2 | Jev noul over every candidate | Cohere |
@@ -856,6 +866,60 @@ one composition.
     An arm with failed-open calls measures a mix, not the scorer.
   - `distinct < 1.00` means tied scores. Jev answers at 2-decimal resolution
     and sorting is stable, so ties keep the incoming RRF order.
+
+### Measured — 2026-11-07 (Jev in batches of 50)
+
+150 answerable questions over `fa2ab869-…` (2,024 papers), run live and traced.
+Candidates were dense + bm25s fused 1:1 at k=60, NOT `config.py`'s `postgres`
+sparse arm at 0.7/0.3 and k=30. The dev compose file has used these search
+settings since 2026-12-20; the prod one has not. No cutoff. Latency is the median of the rerank stage;
+cost is per question. Batching is `JEV_BATCH_SIZE=50`.
+
+| order | recall@60 | MRR | missed | latency | cost |
+|---|---|---|---|---|---|
+| no rerank | 0.913 | 0.451 | 13 | - | - |
+| Cohere, top 100 | 0.920 | 0.673 | 12 | 0.75s | $0.0040 |
+| Cohere, top 150 (2026-12-02) | 0.947 | 0.685 | 8 | 0.81s | $0.0053 |
+| Cohere + Jev blend, top 100 | 0.933 | 0.727 | 10 | 0.72s | $0.0057 |
+| Jev all, then Cohere | 0.953 | 0.687 | 7 | 1.26s | $0.0087 |
+| Jev, top 100 | 0.933 | 0.737 | 10 | 0.47s | $0.0017 |
+| **Jev, top 150** | **0.960** | **0.772** | **6** | **0.49s** | **$0.0026** |
+| Jev, all (~277) | 0.967 | 0.783 | 5 | 0.51s | $0.0047 |
+
+Jev top 150 is what the compose files run. Scoring every candidate finds one
+more answer for 80% more cost.
+
+Recall@60 / MRR by kind:
+
+| order | paraphrase | paraphrase_keyword | keyword |
+|---|---|---|---|
+| Cohere, top 150 | 0.84 / 0.477 | 1.00 / 0.745 | 1.00 / 0.832 |
+| Jev, top 150 | 0.88 / 0.723 | 1.00 / 0.827 | 1.00 / 0.765 |
+
+- **Cohere still orders pure keyword questions better** (0.832 against 0.765).
+- **Batching gained and lost no answer** against one request per chunk, on any
+  pool. Jev all went from 4.68s to 0.51s and from $0.0077 to $0.0047. Top 150
+  had no live one-per-chunk run (its 2.6s and $0.0042 are estimates).
+- **Scores move with the rest of the batch** (median Spearman 0.76 against one
+  request per chunk), so a cutoff belongs to one pool, batch size and model.
+- All requests of a question must succeed (3 for the top 150), or the whole
+  call fails open to the fused order.
+
+Cutoffs on the top 150, batched, 50 off_topic questions:
+
+| cutoff | recall@60 | kept | off_topic empty |
+|---|---|---|---|
+| none | 0.960 | 60.0 | 0/50 |
+| 0.3 | 0.960 | 31.6 | 33/50 |
+| 0.4 | 0.960 | 24.1 | 35/50 |
+| 0.5 | 0.960 | 18.2 | 37/50 |
+| 0.575 | 0.960 | - | at least 40/50 |
+
+The lowest answering chunk scored 0.63. 0.45 was the value used for the answer
+check (`evals/groundedness/README.md`, "Measured — 2026-11-07"). **No cutoff is
+on**: a single-paper scope has no guaranteed rows, so a cutoff can drop every
+chunk of an `@`-mentioned paper, and the turn then searches the whole library.
+The golden set has no mentions, so nothing here measures that.
 
 ### Measured — 2026-11-04 (seven rank orders, off_topic only)
 
@@ -1527,17 +1591,24 @@ Results are model-specific. Re-baseline after any change to
 
 ## `sparse_backend` and the harness guard
 
-Production's lexical arm is selected by `SPARSE_BACKEND` (`postgres`, the
-default, or `bm25s`). `run_eval --hybrid` and the `mention_eval` mirror arms
-execute the Postgres `tsv` SQL directly, so under `bm25s` they would report a
-backend that is not serving. `arms.sparse_backend_refusal` makes them refuse
-to run unless `sparse_backend == postgres`.
+Chat's lexical arm is selected by `SPARSE_BACKEND`. The dev compose file sets
+`bm25s` with `HYBRID_DENSE_WEIGHT=0.5`, `HYBRID_SPARSE_WEIGHT=0.5` and
+`HYBRID_RRF_K=60` (since 2026-12-20); `config.py` and the prod compose file keep
+`postgres` at 0.7/0.3 and k=30. `run_eval --hybrid` and the `mention_eval`
+mirror arms execute the Postgres `tsv` SQL directly, so under `bm25s` they would
+report a backend that is not serving. `arms.sparse_backend_refusal` makes them
+refuse to run unless `sparse_backend == postgres`, so in the dev container every
+`--hybrid` command in this file now needs:
 
-The `--bm25` arm is NOT production's bm25s path: it fuses through its own
-`fuse_with_bm25`, a second implementation. Its numbers (plan 1: hybrid_bm25
-0.350 vs hybrid_sql 0.329 macro MRR, not established on the test split) justify
-an experiment, not a default flip. Before the default changes, route the arm
-through `ChatService._hybrid_rows` so it measures what production runs.
+    docker compose exec -T -e SPARSE_BACKEND=postgres \
+      -e HYBRID_DENSE_WEIGHT=0.7 -e HYBRID_SPARSE_WEIGHT=0.3 -e HYBRID_RRF_K=30 \
+      backend python -m evals.retrieval.run_eval --project-id <uuid> --hybrid
+
+The `--bm25` arm is NOT chat's bm25s path: it fuses through its own
+`fuse_with_bm25`, a second implementation, so `run_eval` still has no arm that
+measures what dev chat serves. Routing it through `ChatService._hybrid_rows` is
+open work. The dev switch was an operator decision, to run Jev on the search
+settings it was measured with. `evals/groundedness` does run the real path.
 
 ## Findings
 

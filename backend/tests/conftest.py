@@ -43,6 +43,17 @@ os.environ["RERANK_PROVIDER"] = "cohere"
 os.environ["FUSION_MODE"] = "rrf"
 os.environ["RERANK_ENABLED"] = "true"
 os.environ["JEV_QUESTION"] = "noul"
+os.environ["JEV_BATCH_SIZE"] = "1"
+# docker-compose.yml sets this to 150 for the Jev setup, and `make test` runs
+# inside that container.
+os.environ["RERANK_CANDIDATES"] = "100"
+os.environ.pop("RERANK_MIN_SCORE", None)
+# Same for the dev search settings (bm25s, 1:1, k=60): the suite asserts on
+# the config.py values.
+os.environ["SPARSE_BACKEND"] = "postgres"
+os.environ["HYBRID_DENSE_WEIGHT"] = "0.7"
+os.environ["HYBRID_SPARSE_WEIGHT"] = "0.3"
+os.environ["HYBRID_RRF_K"] = "30"
 # Tracing stays OFF under test (no exporter, no network), and the Langfuse
 # secret must not reach Settings for the same repr-leak reason as above.
 # Tests that assert on spans install an in-memory provider themselves.

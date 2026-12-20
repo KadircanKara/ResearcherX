@@ -182,6 +182,7 @@ async def main() -> None:
                 concurrency=settings.jev_concurrency,
                 timeout_s=settings.jev_timeout_s,
                 deadline_s=settings.jev_deadline_s,
+                batch_size=settings.jev_batch_size,
             ),
             None,  # every candidate, as arm E's fusion stage
         )

@@ -242,7 +242,8 @@ class Settings(BaseSettings):
     # `tsv` arm inside the one hybrid SQL statement; "bm25s" runs plan 2's
     # dense-only scan and ranks the lexical arm from the project's bm25s
     # index (services/bm25_store.py), dense-only while no index exists.
-    # Stays "postgres" until the retrieval eval favours bm25s.
+    # The dev compose file runs bm25s with 0.5/0.5 weights and rrf_k 60 (since
+    # 2026-12-20); this default and the prod compose file stay "postgres".
     sparse_backend: Literal["postgres", "bm25s"] = "postgres"
 
     # Single-paper cut under hybrid. Replaces intra_paper_delta, which is a
@@ -272,11 +273,13 @@ class Settings(BaseSettings):
     max_context_chunks: int = 60
 
     # ── Rerank (chat path) ───────────────────────────────────────────────
-    # A Cohere cross-encoder pass over the FUSED candidates, before the
-    # budget cut. It can only reorder: it never reopens the distance gate,
-    # never touches the guaranteed tail rows, and fails open to the fused
-    # order (`CohereReranker.rerank` returns None for every failure,
-    # including a missing key). Kill switch, mirroring `hybrid_retrieval`.
+    # A relevance pass over the FUSED candidates, before the budget cut. The
+    # defaults here are the Cohere setup; every compose file runs Jev instead
+    # (RERANK_PROVIDER=jev, RERANK_CANDIDATES=150, JEV_BATCH_SIZE=50). It can
+    # only reorder: it never reopens the distance gate, never touches the
+    # guaranteed tail rows, and fails open to the fused order (both clients
+    # return None for every failure, including a missing key). Kill switch,
+    # mirroring `hybrid_retrieval`.
     #
     # ON by explicit operator decision (2026-09-07) against its own
     # measurement. Measured the same day on the 100-paper corpus: the stage
@@ -294,7 +297,7 @@ class Settings(BaseSettings):
     # would give it room; neither has been run.
     # See evals/retrieval/README.md, "Measured — 2026-09-07".
     rerank_enabled: bool = True
-    # Documents sent to Cohere per turn. MUST exceed `max_context_chunks`
+    # Documents sent to the reranker per turn. MUST exceed `max_context_chunks`
     # or the stage cannot change selection at all: the budget cut happens
     # after it, so a candidate list of 60 reranked down to 60 reorders the
     # same chunks the fusion had already chosen. The hybrid query already
@@ -304,9 +307,9 @@ class Settings(BaseSettings):
     rerank_candidates: int = 100
     # Which model the rerank stage calls when `rerank_enabled`. "jev" is
     # TypeSafe Jev through OpenRouter (`app/services/jev_reranker.py`), one
-    # yes/no relevance question per chunk. Measured against Cohere on
-    # feat/jev-reranking; see the spec docs/superpowers/specs/
-    # 2026-10-14-jev-reranking-design.md (local) for the arms.
+    # yes/no relevance question per chunk. On the top 150 in batches of 50 it
+    # beats Cohere on recall, MRR, latency and cost: evals/retrieval/README.md,
+    # "Measured — 2026-11-07".
     rerank_provider: Literal["cohere", "jev"] = "cohere"
     # "jev" scores EVERY fused candidate (the dense ∪ sparse union, ~250–300
     # chunks) with Jev and orders by that score; RRF's order survives only as
@@ -320,7 +323,10 @@ class Settings(BaseSettings):
     # The scale is the provider's own. Measured 2026-10-15 for Jev noul over
     # every candidate (`evals/retrieval/score_cutoff.py`, 51 cases): 0.3 kept
     # answer recall at 0.72 and left 58% of off_topic questions with nothing;
-    # 0.5 cost one question for 75%. No Cohere value has been measured.
+    # 0.5 cost one question for 75%. Batched scores sit on another scale: 0.45
+    # for the top 150 in batches of 50 (2026-11-07). Left off because a
+    # single-paper scope has no guaranteed rows, so a cutoff can empty an
+    # @-mentioned paper and send the turn to the whole library; unmeasured.
     rerank_min_score: float | None = Field(default=None, ge=0.0, le=1.0)
     # Paper summaries through OpenRouter, on their OWN client: never the
     # ProviderPool, which injects the chat model and rotates on quota. The
@@ -369,6 +375,14 @@ class Settings(BaseSettings):
     # Wall-clock bound on one whole rerank call (all documents, all retries).
     # Past it the call fails open to the incoming order.
     jev_deadline_s: float = Field(default=60.0, gt=0)
+    # Passages per Jev request. 1 = one request per chunk (the measured
+    # default). >1 sends that many passages in one request with one question
+    # each, split into even batches. Measured 2026-11-07 at 50 on the RRF top
+    # 150: same recall@60 and MRR, ~6x lower latency, ~40% lower cost, but
+    # scores shift with batch context (Spearman 0.76), so RERANK_MIN_SCORE
+    # must be re-measured for the batch size in use. Capped at 50: a batch of
+    # 50 two-thousand-char passages used 26.9k of Jev's 32k state tokens.
+    jev_batch_size: int = Field(default=1, ge=1, le=50)
 
     # Chunks each MENTIONED paper is guaranteed before the rest of the budget
     # fills by distance.

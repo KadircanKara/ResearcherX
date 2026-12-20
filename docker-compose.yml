@@ -64,6 +64,22 @@ services:
       # "search_document:" prefix that model never saw, with no error anywhere.
       EMBEDDING_DOCUMENT_PREFIX: ${EMBEDDING_DOCUMENT_PREFIX-search_document:}
       EMBEDDING_QUERY_PREFIX: ${EMBEDDING_QUERY_PREFIX-search_query:}
+      # Reranker: Jev alone, on the top 150 fused chunks, 50 per request
+      # (evals/retrieval/README.md, "Measured — 2026-11-07"). The three move
+      # together: config.py's own defaults are the Cohere setup. Needs
+      # DECISIONS_API_KEY in .env; without it the stage is off and answers use
+      # the fused order. `.env` or the shell overrides each value.
+      RERANK_PROVIDER: ${RERANK_PROVIDER:-jev}
+      RERANK_CANDIDATES: ${RERANK_CANDIDATES:-150}
+      JEV_BATCH_SIZE: ${JEV_BATCH_SIZE:-50}
+      # Keyword search: the bm25s index, fused 1:1 with dense at k=60, which is
+      # what those Jev numbers were measured on. The four move together:
+      # config.py's 0.7/0.3 and k=30 were tuned for Postgres full-text search.
+      # A project whose index is not built yet answers dense-only.
+      SPARSE_BACKEND: ${SPARSE_BACKEND:-bm25s}
+      HYBRID_DENSE_WEIGHT: ${HYBRID_DENSE_WEIGHT:-0.5}
+      HYBRID_SPARSE_WEIGHT: ${HYBRID_SPARSE_WEIGHT:-0.5}
+      HYBRID_RRF_K: ${HYBRID_RRF_K:-60}
     depends_on:
       db:
         condition: service_healthy

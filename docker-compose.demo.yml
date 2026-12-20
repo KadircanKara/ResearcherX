@@ -23,9 +23,9 @@ services:
       LLM_MODEL: gpt-5-mini
       LLM_REASONING_EFFORT: low
       CHAT_ANSWER_MAX_TOKENS: "6000"
-      # The prod file does not pass this through; without it reranking is
-      # silently off.
-      COHERE_API_KEY: ${COHERE_API_KEY:?COHERE_API_KEY is required}
+      # OpenRouter key for the Jev reranker configured in the prod file.
+      # Required here: without it reranking is off and answers just get worse.
+      DECISIONS_API_KEY: ${DECISIONS_API_KEY:?DECISIONS_API_KEY is required}
       CORS_ORIGINS: https://${DEMO_DOMAIN:?DEMO_DOMAIN is required}
       # Tracing to Langfuse. Optional: tracing stays off (startup logs
       # `tracing_disabled`) unless BOTH keys are set, so these default to
