@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from urllib.parse import urlparse
 
-_REASONING_PREFIXES = ("gpt-5", "o1", "o3", "o4")
+_REASONING_PREFIXES = ("gpt-5", "gpt-6", "o1", "o3", "o4")
 
 
 def is_reasoning_model(model: str) -> bool:

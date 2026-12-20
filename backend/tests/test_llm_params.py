@@ -17,6 +17,8 @@ OPENAI = "https://api.openai.com/v1"
         ("gpt-5-mini", True),
         ("gpt-5.4-mini", True),
         ("GPT-5.1", True),
+        ("gpt-6-luna", True),
+        ("gpt-6.1-terra", True),
         ("o3-mini", True),
         ("o4-mini", True),
         ("gpt-4.1-mini", False),
@@ -25,6 +27,7 @@ OPENAI = "https://api.openai.com/v1"
         ("llama-3.3-70b-versatile", False),
         # A router normalises its own parameters; rewriting for it is a guess.
         ("openai/gpt-5-mini", False),
+        ("openai/gpt-6-luna", False),
     ],
 )
 def test_reasoning_models_are_recognised_by_bare_name(model, expected):
