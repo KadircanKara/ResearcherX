@@ -433,6 +433,14 @@ class Settings(BaseSettings):
     # takes ~5.5k of that at 100 papers).
     chat_answer_max_tokens: int = 6000
 
+    # How much of the conversation one turn resends, in characters (about
+    # 10k tokens). The newest whole messages that fit are kept; older ones
+    # reach the model only as semantic history hits. Without a cap every turn
+    # resent the whole conversation, so cost grew with its length until the
+    # request no longer fitted the context window. A budget, not a measured
+    # optimum.
+    chat_history_max_chars: int = Field(default=40_000, ge=0)
+
     # `reasoning_effort` for OpenAI's reasoning models (gpt-5 family, o-series);
     # ignored for every other model (`app/llm/params.py`). Empty = not sent,
     # i.e. OpenAI's default ("medium"). Their thinking is billed as OUTPUT and
