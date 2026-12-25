@@ -166,6 +166,36 @@ def needs_paper_metadata(question: str, prior_messages: list[dict]) -> bool:
     return False
 
 
+def conversation_context(
+    question: str, prior_messages: list[dict], history_hits: list[dict], *, max_chars: int
+) -> list[dict]:
+    """The earlier messages one turn carries: older hits, then a recent window.
+
+    The window is the newest run of whole messages within `max_chars`, so its
+    size never depends on how long the conversation is. It is contiguous: an
+    oversized message ends it instead of leaving a gap that reads as if two
+    distant turns followed each other. The newest message always stays, even
+    over the cap, because a follow-up is usually about it.
+
+    `history_hits` is how anything older still reaches the model, when it is
+    similar to the question. Hits already in the window are dropped, and so is
+    the question itself, whose just-saved row can come back at distance ~0.
+    The rest go BEFORE the window because they are older than all of it.
+    """
+    window: list[dict] = []
+    used = 0
+    for message in reversed(prior_messages):
+        used += len(message["content"])
+        if window and used > max_chars:
+            break
+        window.append(message)
+    window.reverse()
+
+    seen = {(m["role"], m["content"]) for m in window} | {("user", question)}
+    older = [h for h in history_hits if (h["role"], h["content"]) not in seen]
+    return older + window
+
+
 def renumber_citations(text: str, max_n: int) -> tuple[str, dict[int, int]]:
     """Renumber an answer's citation markers to 1..N by first appearance.
 
@@ -779,23 +809,38 @@ class ChatService:
                         )
 
                 if paper_infos:
-                    reformulation_context = prior_messages + history_hits
                     retrieval_query = user_content
                     if prior_messages:
                         with observability.under(turn):
                             retrieval_query = await self._reformulator.run(
                                 ReformulatorInput(
                                     query=user_content,
-                                    prior_messages=reformulation_context,
+                                    prior_messages=conversation_context(
+                                        user_content,
+                                        prior_messages,
+                                        history_hits,
+                                        max_chars=settings.chat_history_max_chars,
+                                    ),
                                 )
                             )
 
                     retrieval_embedding = query_embedding
                     reformulated = retrieval_query != user_content
                     if reformulated:
-                        with observability.under(turn):
-                            retrieval_embedding = await self._embedding_svc.embed(
-                                retrieval_query, task_type="RETRIEVAL_QUERY"
+                        # Fail-open, like the first embed: the question's own
+                        # vector is already in hand, so dense search falls
+                        # back to it. The rewrite still drives keyword search
+                        # and the reranker, which need no embedding.
+                        try:
+                            with observability.under(turn):
+                                retrieval_embedding = await self._embedding_svc.embed(
+                                    retrieval_query, task_type="RETRIEVAL_QUERY"
+                                )
+                        except Exception as exc:
+                            log.warning(
+                                "chat_rewrite_embedding_failed_open",
+                                conversation_id=conversation_id,
+                                error=str(exc)[:200],
                             )
 
                     by_id = {p.paper_id: p for p in paper_infos}
@@ -933,7 +978,12 @@ class ChatService:
             }
 
             # Build context for ChatAgent
-            all_prior = prior_messages + history_hits  # conversation context
+            all_prior = conversation_context(
+                user_content,
+                prior_messages,
+                history_hits,
+                max_chars=settings.chat_history_max_chars,
+            )
             agent_input = ChatAgentInput(
                 query=user_content,
                 prior_messages=all_prior,
